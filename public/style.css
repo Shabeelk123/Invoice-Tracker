@@ -329,5 +329,5 @@ tr.row:focus-visible { outline-offset: -2px; }
   .cards td.main { display: block; padding-bottom: 6px; }
   .cards td.main::before { content: none; }
   .cards td.hide-sm { display: none; }
-  #drawer { top: auto; width: 100vw; max-height: 92vh; border-radius: 18px 18px 0 0; animation: rise .2s ease-out; }
+  #drawer { top: auto; width: 100vw; max-height: 72vh; border-radius: 18px 18px 0 0; animation: rise .2s ease-out; }
 }
