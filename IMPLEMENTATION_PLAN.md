@@ -1,4 +1,4 @@
-# Order Receiving Tracker: Implementation Plan
+﻿# Order Receiving Tracker: Implementation Plan
 
 ## 1. Purpose
 An orderer uploads an Excel order sheet. A store person verifies what physically arrived (full or partial, quantity, date) and adds notes. Both see pending, partial and fulfilled items.
@@ -12,14 +12,14 @@ An orderer uploads an Excel order sheet. A store person verifies what physically
 ## 3. Roles
 | Role | Can do |
 |---|---|
-| Orderer | Upload orders, view status and notes, export reports |
+| Orderer | Upload orders, view status and notes, export PDF reports, delete orders |
 | Store person | Record receipts (qty, date, note), edit or delete own receipts (logged), add notes |
 
 ## 4. Tech stack
 Python backend on Python 3.15 (verified that FastAPI, pydantic and uvicorn install and run on it).
 - Backend: Python + FastAPI, served by uvicorn
 - Database: SQLite via the standard-library `sqlite3` module (one connection per request, via a FastAPI dependency)
-- Excel read/write: `openpyxl` (.xlsx) and the `csv` module; uploads via `python-multipart`
+- Excel/CSV read: `openpyxl` (.xlsx) and the `csv` module; PDF export: `reportlab`; uploads via `python-multipart`
 - Auth: scrypt-hashed passwords (werkzeug.security), server-side sessions in an HttpOnly SameSite=Strict cookie, role checks as FastAPI dependencies on every route
 - Frontend: responsive vanilla HTML/CSS/JS single-page app served by FastAPI (no build step, works on phones)
 - Tests: standard-library `unittest`
@@ -70,7 +70,7 @@ An order is Fulfilled only when every line is fulfilled.
 3. Orders list: progress bar and status per order
 4. Order detail: item, model, color, ordered, received, pending, last received date, status, notes, expandable delivery history, filters and search
 5. Receiving mode (store person): phone-friendly, qty box, date defaulting to today, "Receive all", note per line
-6. Dashboard: totals, fulfilled, partial, pending, % complete, pending items list, Excel export
+6. Dashboard: totals, fulfilled, partial, pending, % complete, pending items list grouped by order
 
 ## 10. Safeguards
 - Receiving more than ordered needs confirmation.
@@ -84,7 +84,7 @@ An order is Fulfilled only when every line is fulfilled.
 2. Excel upload: parsing, validation, preview, save
 3. Receiving: partial and full entries, notes, history, status calculation
 4. Order detail and dashboard with filters
-5. Excel export
+5. PDF export (reportlab), order delete (soft delete, audited)
 6. Testing with a sample sheet and edge cases (multi-delivery, corrections, duplicates, bad data), mobile polish
 
 ## 12. Testing
@@ -92,3 +92,4 @@ Automated tests (`unittest`) for the parser (headers, errors, duplicates), statu
 
 ## 13. Status
 Phases 1 to 5 are built and the automated tests pass. Phase 6 still needs a manual click-through in a browser (especially the phone layout) and a test with the real order sheet.
+

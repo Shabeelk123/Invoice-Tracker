@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS orders (
   uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
   file_name TEXT,
   file_hash TEXT,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY,
@@ -123,7 +124,8 @@ CREATE TABLE IF NOT EXISTS orders (
   uploaded_at TEXT NOT NULL DEFAULT ({_PG_NOW}),
   file_name TEXT,
   file_hash TEXT,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  deleted_at TEXT
 );
 CREATE TABLE IF NOT EXISTS order_items (
   id BIGSERIAL PRIMARY KEY,
@@ -276,6 +278,8 @@ def init_db(path=None):
             if schema:
                 conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
             conn.executescript(POSTGRES_SCHEMA)
+            # Migration for databases created before soft-delete existed (no-op when the column is already there).
+            conn.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS deleted_at TEXT")
             conn.commit()
         finally:
             conn.close()
@@ -284,6 +288,8 @@ def init_db(path=None):
     conn = connect(path)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SQLITE_SCHEMA)
+    if "deleted_at" not in [r[1] for r in conn.execute("PRAGMA table_info(orders)").fetchall()]:
+        conn.execute("ALTER TABLE orders ADD COLUMN deleted_at TEXT")  # migration for older local databases
     conn.commit()
     conn.close()
 

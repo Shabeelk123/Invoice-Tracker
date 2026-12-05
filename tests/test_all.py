@@ -20,7 +20,10 @@ else:
     os.environ["DATABASE_URL"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
-from openpyxl import Workbook, load_workbook  # noqa: E402
+from openpyxl import Workbook  # noqa: E402
+from reportlab import rl_config  # noqa: E402
+
+rl_config.pageCompression = 0  # keep PDF text readable so the tests can look inside it
 
 from app import db as dbm  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -204,9 +207,13 @@ class ApiTests(unittest.TestCase):
         lst = [o for o in orderer.get("/api/orders").json() if o["id"] == oid][0]
         self.assertEqual((lst["status"], lst["hasNotes"]), ("partial", True))
         exp = orderer.get(f"/api/orders/{oid}/export?filter=pending")
-        self.assertEqual(exp.status_code, 200)
-        ws = load_workbook(io.BytesIO(exp.content)).active
-        self.assertEqual([c.value for c in ws[2]][:7], ["Flow chair", "F1", "Red", 10, 4, 6, "partial"])
+        self.assertEqual((exp.status_code, exp.headers["content-type"]), (200, "application/pdf"))
+        self.assertIn(".pdf", exp.headers["content-disposition"])
+        self.assertTrue(exp.content.startswith(b"%PDF"))
+        self.assertIn(b"Flow", exp.content)       # the partial chair line is in the pending report
+        self.assertNotIn(b"Flow desk", exp.content)  # the fulfilled desk line is not
+        full = orderer.get(f"/api/orders/{oid}/export")
+        self.assertIn(b"desk", full.content)
 
     def test_upload_errors_and_duplicates(self):
         orderer = self.client("o@t.com")
@@ -227,19 +234,59 @@ class ApiTests(unittest.TestCase):
         r = self.upload(orderer, b"0" * (5 * 1024 * 1024 + 10))
         self.assertEqual(r.status_code, 413)
 
-    def test_formula_injection_neutralised_in_export(self):
+    def test_pdf_handles_markup_characters_and_many_lines(self):
         orderer = self.client("o@t.com")
-        wb = Workbook()
-        ws = wb.active
-        ws.append(["Item", "Quantity"])
-        ws.append(["x", 3])
-        ws["A2"].value = "=1+1"
-        ws["A2"].data_type = "s"  # store as text, like a hostile item name would be
-        buf = io.BytesIO()
-        wb.save(buf)
-        oid = self.upload(orderer, buf.getvalue()).json()["id"]
-        ws = load_workbook(io.BytesIO(orderer.get(f"/api/orders/{oid}/export").content)).active
-        self.assertEqual(ws["A2"].value, "'=1+1")
+        rows = [["Item", "Model", "Color", "Quantity"], ["<b>Bold</b> & <i>x <script>", "M&M <1>", "a<b", 3]]
+        rows += [[f"Bulk item {i}", f"B{i}", "Grey", i + 1] for i in range(120)]  # forces several PDF pages
+        oid = self.upload(orderer, make_xlsx(rows)).json()["id"]
+        r = orderer.get(f"/api/orders/{oid}/export")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.content.startswith(b"%PDF"))
+        self.assertGreater(r.content.count(b"/Type /Page\n"), 2)
+        # Printed literally, not interpreted as markup: a drawn "<" and the word "script" are in the file
+        # (if "<script>" had been parsed as a tag, neither would appear).
+        self.assertIn(b"(<) Tj", r.content)
+        self.assertIn(b"(script) Tj", r.content)
+
+    def test_delete_order(self):
+        orderer, store = self.client("o@t.com"), self.client("s@t.com")
+        data = make_xlsx([["Item", "Model", "Color", "Quantity"], ["Delete me chair", "DM1", "Teal", 5]])
+        oid = self.upload(orderer, data).json()["id"]
+        item = orderer.get(f"/api/orders/{oid}").json()["items"][0]
+        today = date.today().isoformat()
+        rid = store.post(f"/api/items/{item['id']}/receipts", json={"qty": 2, "date": today}).json()["id"]
+        self.assertTrue(any(p["item"] == "Delete me chair" for p in orderer.get("/api/dashboard").json()["pendingItems"]))
+
+        # only the orderer may delete
+        self.assertEqual(store.delete(f"/api/orders/{oid}").status_code, 403)
+        self.assertEqual(self.client().delete(f"/api/orders/{oid}").status_code, 401)
+        self.assertEqual(orderer.get(f"/api/orders/{oid}").status_code, 200)  # still there
+
+        self.assertEqual(orderer.delete(f"/api/orders/{oid}").status_code, 200)
+
+        # gone from every screen and endpoint
+        self.assertEqual(orderer.get(f"/api/orders/{oid}").status_code, 404)
+        self.assertNotIn(oid, [o["id"] for o in orderer.get("/api/orders").json()])
+        self.assertFalse(any(p["item"] == "Delete me chair" for p in orderer.get("/api/dashboard").json()["pendingItems"]))
+        self.assertEqual(orderer.get(f"/api/orders/{oid}/export").status_code, 404)
+        self.assertEqual(orderer.delete(f"/api/orders/{oid}").status_code, 404)  # already deleted
+        # and nothing can be recorded against it any more
+        self.assertEqual(store.post(f"/api/items/{item['id']}/receipts", json={"qty": 1, "date": today}).status_code, 404)
+        self.assertEqual(store.patch(f"/api/items/{item['id']}/note", json={"note": "x"}).status_code, 404)
+        self.assertEqual(store.patch(f"/api/receipts/{rid}", json={"qty": 1, "date": today}).status_code, 404)
+        self.assertEqual(store.delete(f"/api/receipts/{rid}").status_code, 404)
+
+        # soft delete: the rows are kept and the action is logged
+        conn = dbm.connect()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM orders WHERE id = ? AND deleted_at IS NOT NULL", (oid,)).fetchone()[0], 1)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM receipts WHERE id = ?", (rid,)).fetchone()[0], 1)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'delete' AND entity = 'order' AND entity_id = ?", (oid,)).fetchone()[0], 1)
+        conn.close()
+
+        # the same file can be uploaded again (a deleted order no longer counts as a duplicate)
+        again = self.upload(orderer, data)
+        self.assertEqual(again.status_code, 201)
+        self.assertNotEqual(again.json()["id"], oid)
 
     def test_cross_site_write_blocked(self):
         c = self.client("o@t.com")

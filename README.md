@@ -1,4 +1,4 @@
-# Order Receiving Tracker
+﻿# Order Receiving Tracker
 
 The orderer uploads an Excel order sheet (Item, Model, Color, Quantity). The store person records what arrived (quantity, date, note). Both see pending, partial and fulfilled lines.
 
@@ -46,4 +46,7 @@ Log in as the orderer, upload `sample_order.xlsx`, then log in as the store pers
 ## Notes
 - Data lives in `data/tracker.db`. Back that file up.
 - The server listens on 127.0.0.1 only. To use it from other devices, put it behind a production web server with HTTPS first.
+- Export: each order can be downloaded as a PDF (pending lines only, or all lines).
+- Deleting an order (orderer only) hides it everywhere but keeps the rows in the database and an audit entry. Its file can be uploaded again.
 - Excel files: `.xlsx` and `.csv` are supported. Save old `.xls` files as `.xlsx` first.
+

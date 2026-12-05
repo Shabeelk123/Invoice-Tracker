@@ -166,6 +166,19 @@ async function api(path, opts = {}) {
 const fail = (e) => { if (!e.handled) toast(e.message, true); };
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { fail(e); } };
 
+// Asks first, then deletes. Resolves true only if the order was actually deleted.
+async function deleteOrderFlow({ id, order_no, lines, received }) {
+  const ok = await confirmDialog({
+    title: `Delete ${order_no}?`,
+    message: `This removes the order (${num(lines)} line${lines === 1 ? '' : 's'}, ${num(received)} unit${received === 1 ? '' : 's'} already received) from the dashboard, the orders list and reports. It cannot be undone from the app.`,
+    confirmText: 'Delete order', danger: true,
+  });
+  if (!ok) return false;
+  await api(`/orders/${id}`, { method: 'DELETE' });
+  toast(`${order_no} deleted`);
+  return true;
+}
+
 // ---------- shell & routing ----------
 const view = $('#view');
 let navToken = 0; // guards against a slow page overwriting a newer one
@@ -292,6 +305,16 @@ async function viewDashboard(token) {
   const counts = { fulfilled: d.fulfilled, partial: d.partial, pending: d.pending, excess: d.excess };
   const tile = (label, n, sub, color) => `<div class="tile"><div class="l">${color ? `<i class="dot" style="--c:${color}"></i>` : ''}${label}</div><div class="n">${num(n)}</div><div class="s">${sub}</div></div>`;
   const items = d.pendingItems;
+  // Group the lines that are still to arrive by order (newest order first), joined with each order's own details.
+  const orderById = new Map(orders.map((o) => [o.id, o]));
+  const groups = [];
+  for (const l of items) {
+    let g = groups.find((x) => x.id === l.order_id);
+    if (!g) { g = { id: l.order_id, no: l.order_no, order: orderById.get(l.order_id), lines: [] }; groups.push(g); }
+    g.lines.push(l);
+  }
+  groups.sort((a, b) => b.id - a.id);
+  const SHOWN_GROUPS = 10;
   view.innerHTML = `
     <div class="page-head"><div><h1>${greet}, ${esc(me.name.split(' ')[0])}</h1>
       <p class="sub">${d.pending + d.partial ? `${num(d.pending + d.partial)} line${d.pending + d.partial === 1 ? '' : 's'} still waiting on a delivery.` : (d.lines ? 'Everything ordered has arrived.' : 'No orders yet.')}</p></div>
@@ -313,16 +336,30 @@ async function viewDashboard(token) {
     </div>
 
     <section class="card" style="margin-bottom:16px">
-      <div class="card-head"><h2>Still to arrive <span class="muted" style="font-weight:500">(${num(items.length)})</span></h2></div>
-      ${items.length ? `<div class="table-wrap cards"><table>
-        <thead><tr><th>Item</th><th>Model</th><th>Color</th><th>Order</th><th class="num">Ordered</th><th class="num">Received</th><th class="num">Pending</th><th>Status</th></tr></thead>
-        <tbody>${items.slice(0, 12).map((l) => `<tr class="row" tabindex="0" data-order="${l.order_id}" data-item="${l.id}">
-          <td class="main"><span class="cell-title">${esc(l.item)}</span>${l.note ? ` <span class="note-flag" data-tip="${esc(l.note)}">${ic('note')}</span>` : ''}</td>
-          <td data-l="Model">${esc(l.model) || '—'}</td><td data-l="Color">${esc(l.color) || '—'}</td>
-          <td data-l="Order">${esc(l.order_no)}</td>
-          <td class="num" data-l="Ordered">${num(l.ordered_qty)}</td><td class="num" data-l="Received">${num(l.received)}</td>
-          <td class="num" data-l="Pending"><strong>${num(l.pending)}</strong></td><td>${pill(l.status)}</td></tr>`).join('')}</tbody></table></div>
-        ${items.length > 12 ? `<p class="small muted" style="padding:12px 20px">Showing 12 of ${num(items.length)}. Open an order to see everything.</p>` : ''}`
+      <div class="card-head"><h2>Still to arrive <span class="muted" style="font-weight:500">(${num(items.length)} line${items.length === 1 ? '' : 's'} in ${num(groups.length)} order${groups.length === 1 ? '' : 's'})</span></h2>
+        ${groups.length ? '<span class="small muted">Select an order to see what is inside</span>' : ''}</div>
+      ${groups.length ? `<div class="grp-list">${groups.slice(0, SHOWN_GROUPS).map((g, i) => {
+        const units = g.lines.reduce((s, l) => s + l.pending, 0);
+        const o = g.order;
+        return `<details class="grp" ${i === 0 ? 'open' : ''}>
+          <summary>
+            <span class="grp-chev">${ic('chevron')}</span>
+            <span class="grp-main"><span class="cell-title">${esc(g.no)}</span><span class="cell-sub">${o ? esc(o.file_name) + ' · ' + fmtDate(o.uploaded_at) : ''}</span></span>
+            <span class="grp-stat"><strong>${num(g.lines.length)}</strong> line${g.lines.length === 1 ? '' : 's'} · <strong>${num(units)}</strong> unit${units === 1 ? '' : 's'} to come</span>
+            ${o ? `<span class="grp-meter">${meter(o.received, o.ordered)}<span class="cell-sub">${o.percent}% received</span></span>` : ''}
+          </summary>
+          <div class="grp-body">
+            <div class="table-wrap cards"><table>
+              <thead><tr><th>Item</th><th>Model</th><th>Color</th><th class="num">Ordered</th><th class="num">Received</th><th class="num">Pending</th><th>Status</th></tr></thead>
+              <tbody>${g.lines.map((l) => `<tr class="row" tabindex="0" data-order="${g.id}">
+                <td class="main"><span class="cell-title">${esc(l.item)}</span>${l.note ? ` <span class="note-flag" data-tip="${esc(l.note)}">${ic('note')}</span>` : ''}</td>
+                <td data-l="Model">${esc(l.model) || '—'}</td><td data-l="Color">${esc(l.color) || '—'}</td>
+                <td class="num" data-l="Ordered">${num(l.ordered_qty)}</td><td class="num" data-l="Received">${num(l.received)}</td>
+                <td class="num" data-l="Pending"><strong>${num(l.pending)}</strong></td><td>${pill(l.status)}</td></tr>`).join('')}</tbody></table></div>
+            <div class="grp-foot"><a class="btn sm primary" href="#/order/${g.id}">Open full order ${ic('chevron')}</a></div>
+          </div></details>`;
+      }).join('')}</div>
+        ${groups.length > SHOWN_GROUPS ? `<p class="small muted" style="padding:12px 20px">Showing the ${SHOWN_GROUPS} newest of ${num(groups.length)} orders. <a href="#/orders">See all orders</a>.</p>` : ''}`
         : empty('check', 'All caught up', 'Every ordered item has been received.')}
     </section>
 
@@ -377,13 +414,21 @@ async function viewOrders(token) {
         <td class="num" data-l="Lines">${num(o.lines)}</td>
         <td><div class="meter-cell">${meter(o.received, o.ordered)}<span class="cell-sub">${num(o.received)} / ${num(o.ordered)} units · ${o.percent}%</span></div></td>
         <td>${pill(o.status)}</td>
-        <td class="num hide-sm">${o.hasNotes ? `<span class="note-flag" data-tip="This order has notes">${ic('note')}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        <td class="num hide-sm">${o.hasNotes ? `<span class="note-flag" data-tip="This order has notes">${ic('note')}</span>` : ''}${me.role === 'orderer' ? `<button class="icon-btn del-order" type="button" data-id="${o.id}" aria-label="Delete ${esc(o.order_no)}" data-tip="Delete order">${ic('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : orders.length ? empty('search', 'No orders match', 'Try a different search or filter.')
         : empty('inbox', 'No orders yet', me.role === 'orderer' ? 'Upload an Excel order sheet to create your first order.' : 'The orderer has not uploaded an order yet.',
           me.role === 'orderer' ? `<a class="btn primary" href="#/upload">${ic('upload')}Upload order</a>` : '');
+    $$('#otable .del-order').forEach((b) => (b.onclick = guard(async (e) => {
+      e.stopPropagation(); // do not also open the order
+      const o = orders.find((x) => x.id === Number(b.dataset.id));
+      if (o && await deleteOrderFlow({ id: o.id, order_no: o.order_no, lines: o.lines, received: o.received })) {
+        orders = orders.filter((x) => x.id !== o.id);
+        draw();
+      }
+    })));
     $$('#otable tr.row').forEach((r) => {
       const open = () => { location.hash = '#/order/' + r.dataset.id; };
-      r.onclick = open; r.onkeydown = (e) => { if (e.key === 'Enter') open(); };
+      r.onclick = open; r.onkeydown = (e) => { if (e.key === 'Enter' && e.target === r) open(); };
     });
   }
   $('#oq').oninput = (e) => { ui.q = e.target.value; draw(); };
@@ -503,7 +548,11 @@ async function viewOrder(id, token) {
       <div class="page-head">
         <div><div class="title-row"><h1>${esc(order.order_no)}</h1><span id="ostatus"></span></div>
           <p class="sub">Uploaded ${fmtDate(order.uploaded_at)} by ${esc(order.orderer_name)} · ${esc(order.file_name)}</p></div>
-        <div class="actions"><a class="btn" href="/api/orders/${id}/export?filter=pending">${ic('download')}Pending</a><a class="btn" href="/api/orders/${id}/export">${ic('download')}All lines</a></div>
+        <div class="actions">
+          <a class="btn" href="/api/orders/${id}/export?filter=pending" data-tip="Download the lines still to arrive as a PDF">${ic('download')}Pending PDF</a>
+          <a class="btn" href="/api/orders/${id}/export" data-tip="Download every line as a PDF">${ic('download')}All lines PDF</a>
+          ${me.role === 'orderer' ? `<button class="btn danger" id="delOrder" type="button">${ic('trash')}Delete</button>` : ''}
+        </div>
       </div>
       <div id="summary"></div>
       <section class="card card-pad" style="margin-bottom:16px">
@@ -519,6 +568,10 @@ async function viewOrder(id, token) {
         <div id="lines"></div>
       </section>`;
     $('#q').oninput = (e) => { ui.q = e.target.value; drawLines(); };
+    if ($('#delOrder')) $('#delOrder').onclick = guard(async () => {
+      const received = data.items.reduce((s, l) => s + l.received, 0);
+      if (await deleteOrderFlow({ id, order_no: data.order.order_no, lines: data.items.length, received })) location.hash = '#/orders';
+    });
     $('#saveOrderNote').onclick = guard(async () => {
       await api(`/orders/${id}/note`, { method: 'PATCH', json: { note: $('#orderNote').value } });
       toast('Note saved');

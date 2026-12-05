@@ -13,11 +13,11 @@ from fastapi import Body, Depends, FastAPI, File, Form, Request, Response, Uploa
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from openpyxl import Workbook
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db as dbm
 from .parser import parse_order_file
+from .pdf import build_order_pdf
 from .status import line_status, order_status
 
 SESSION_SECONDS = 12 * 60 * 60
@@ -32,6 +32,7 @@ ITEMS_SQL = """
            COALESCE(SUM(r.qty_received), 0) AS received,
            MAX(r.received_date) AS last_received
     FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id AND o.deleted_at IS NULL
     LEFT JOIN receipts r ON r.order_item_id = oi.id AND r.deleted_at IS NULL
 """
 
@@ -108,7 +109,8 @@ def get_items(db, order_id):
 
 def require_order(db, order_id):
     row = db.execute(
-        "SELECT o.*, u.name AS orderer_name FROM orders o JOIN users u ON u.id = o.orderer_id WHERE o.id = ?",
+        "SELECT o.*, u.name AS orderer_name FROM orders o JOIN users u ON u.id = o.orderer_id "
+        "WHERE o.id = ? AND o.deleted_at IS NULL",
         (order_id,),
     ).fetchone()
     if not row:
@@ -155,11 +157,6 @@ def check_excess(ordered, already, qty, confirmed):
     if total > ordered and confirmed is not True:
         raise ApiError(409, f"This brings the total to {total}, more than the {ordered} ordered. "
                             "Confirm to record the excess.", needsConfirm=True, ordered=ordered, total=total)
-
-
-def safe_cell(v):
-    # Neutralise spreadsheet formula injection from user-supplied text.
-    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
 def create_app():
@@ -263,7 +260,8 @@ def create_app():
         data, name = read_upload(file)
         result = parse_order_file(data, name, "merge" if mode == "merge" else "keep")
         digest = hashlib.sha256(data).hexdigest()
-        prior = db.execute("SELECT id, order_no, uploaded_at FROM orders WHERE file_hash = ?", (digest,)).fetchone()
+        prior = db.execute("SELECT id, order_no, uploaded_at FROM orders WHERE file_hash = ? AND deleted_at IS NULL",
+                           (digest,)).fetchone()
         return {**result, "fileName": name, "alreadyUploaded": dict(prior) if prior else None}
 
     @app.post("/api/orders", status_code=201)
@@ -280,7 +278,7 @@ def create_app():
         if result["duplicates"] and mode not in ("merge", "keep"):
             raise ApiError(400, "Choose whether to merge or keep duplicate lines", duplicates=result["duplicates"])
         digest = hashlib.sha256(data).hexdigest()
-        prior = db.execute("SELECT order_no FROM orders WHERE file_hash = ?", (digest,)).fetchone()
+        prior = db.execute("SELECT order_no FROM orders WHERE file_hash = ? AND deleted_at IS NULL", (digest,)).fetchone()
         if prior and confirmDuplicateFile != "true":
             raise ApiError(409, f"This exact file was already uploaded as {prior['order_no']}", duplicateFile=True)
         try:
@@ -306,7 +304,7 @@ def create_app():
     def list_orders(user: User, db: Db):
         orders = db.execute(
             "SELECT o.id, o.order_no, o.uploaded_at, o.file_name, o.note, u.name AS orderer_name "
-            "FROM orders o JOIN users u ON u.id = o.orderer_id ORDER BY o.id DESC"
+            "FROM orders o JOIN users u ON u.id = o.orderer_id WHERE o.deleted_at IS NULL ORDER BY o.id DESC"
         ).fetchall()
         by_order: dict[int, list] = {}
         for r in db.execute(f"{ITEMS_SQL} GROUP BY oi.id").fetchall():
@@ -337,6 +335,18 @@ def create_app():
         return {"order": {**dict(order), "status": order_status(items)},
                 "items": items, "receipts": [dict(r) for r in receipts]}
 
+    @app.delete("/api/orders/{order_id}")
+    def delete_order(order_id: int, user: Orderer, db: Db):
+        """Soft delete: the order disappears from every screen but its rows stay in the database (and the audit log)."""
+        order = require_order(db, order_id)
+        items = get_items(db, order_id)
+        db.execute("UPDATE orders SET deleted_at = datetime('now') WHERE id = ?", (order_id,))
+        dbm.audit(db, user["id"], "delete", "order", order_id, {
+            "order_no": order["order_no"], "file": order["file_name"], "lines": len(items),
+            "units_ordered": sum(l["ordered_qty"] for l in items), "units_received": sum(l["received"] for l in items)})
+        db.commit()
+        return {"ok": True}
+
     @app.patch("/api/orders/{order_id}/note")
     def order_note(order_id: int, user: User, db: Db, data: JsonBody):
         order = require_order(db, order_id)
@@ -346,9 +356,16 @@ def create_app():
         db.commit()
         return {"ok": True}
 
+    def live_item(db, item_id):
+        """A line, but only if its order has not been deleted."""
+        return db.execute(
+            "SELECT oi.* FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+            "WHERE oi.id = ? AND o.deleted_at IS NULL", (item_id,)
+        ).fetchone()
+
     @app.patch("/api/items/{item_id}/note")
     def item_note(item_id: int, user: User, db: Db, data: JsonBody):
-        item = db.execute("SELECT * FROM order_items WHERE id = ?", (item_id,)).fetchone()
+        item = live_item(db, item_id)
         if not item:
             raise ApiError(404, "Line not found")
         note = str(data.get("note", ""))[:1000]
@@ -360,7 +377,7 @@ def create_app():
     # ---------- receipts (store person) ----------
     @app.post("/api/items/{item_id}/receipts", status_code=201)
     def add_receipt(item_id: int, user: Store, db: Db, data: JsonBody):
-        item = db.execute("SELECT * FROM order_items WHERE id = ?", (item_id,)).fetchone()
+        item = live_item(db, item_id)
         if not item:
             raise ApiError(404, "Line not found")
         qty, day, note = validate_receipt(data)
@@ -376,7 +393,8 @@ def create_app():
     def require_receipt(db, receipt_id):
         row = db.execute(
             "SELECT r.*, oi.ordered_qty FROM receipts r JOIN order_items oi ON oi.id = r.order_item_id "
-            "WHERE r.id = ? AND r.deleted_at IS NULL", (receipt_id,)
+            "JOIN orders o ON o.id = oi.order_id "
+            "WHERE r.id = ? AND r.deleted_at IS NULL AND o.deleted_at IS NULL", (receipt_id,)
         ).fetchone()
         if not row:
             raise ApiError(404, "Receipt not found")
@@ -408,7 +426,8 @@ def create_app():
     @app.get("/api/dashboard")
     def dashboard(user: User, db: Db):
         lines = [with_status(r) for r in db.execute(f"{ITEMS_SQL} GROUP BY oi.id").fetchall()]
-        order_nos = {r["id"]: r["order_no"] for r in db.execute("SELECT id, order_no FROM orders").fetchall()}
+        order_nos = {r["id"]: r["order_no"] for r in
+                     db.execute("SELECT id, order_no FROM orders WHERE deleted_at IS NULL").fetchall()}
         count = lambda s: sum(1 for l in lines if l["status"] == s)
         ordered = sum(l["ordered_qty"] for l in lines)
         received = sum(min(l["received"], l["ordered_qty"]) for l in lines)
@@ -435,19 +454,11 @@ def create_app():
         order = require_order(db, order_id)
         only_pending = filter == "pending"
         items = [l for l in get_items(db, order_id) if not only_pending or l["status"] in ("pending", "partial")]
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Pending" if only_pending else "All lines"
-        ws.append(["Item", "Model", "Color", "Ordered", "Received", "Pending", "Status", "Last received", "Note"])
-        for l in items:
-            ws.append([safe_cell(l["item"]), safe_cell(l["model"]), safe_cell(l["color"]), l["ordered_qty"],
-                       l["received"], l["pending"], l["status"], l["last_received"] or "", safe_cell(l["note"])])
-        buf = io.BytesIO()
-        wb.save(buf)
-        fname = f"{order['order_no']}-{'pending' if only_pending else 'all'}.xlsx"
+        pdf = build_order_pdf(dict(order), items, only_pending)
+        fname = f"{order['order_no']}-{'pending' if only_pending else 'all'}.pdf"
         return Response(
-            content=buf.getvalue(),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            content=pdf,
+            media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{fname}"'},
         )
 
