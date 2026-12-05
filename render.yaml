@@ -1,0 +1,21 @@
+# Render Blueprint: tells Render how to run this app from the Dockerfile.
+# Secrets marked "sync: false" are NOT stored here; Render asks you for them in the dashboard.
+services:
+  - type: web
+    name: order-receiving-tracker
+    runtime: docker
+    region: ohio            # same AWS region as the Neon database (us-east-2). Change both together.
+    plan: free              # free instances sleep when idle; switch to a paid plan to keep it always on
+    healthCheckPath: /healthz
+    numInstances: 1         # keep exactly one (login rate-limiting is held in memory)
+    envVars:
+      - key: DATABASE_URL   # Neon *pooled* connection string
+        sync: false
+      - key: INITIAL_ORDERER_EMAIL
+        sync: false
+      - key: INITIAL_ORDERER_PASSWORD
+        sync: false
+      - key: INITIAL_STORE_EMAIL
+        sync: false
+      - key: INITIAL_STORE_PASSWORD
+        sync: false

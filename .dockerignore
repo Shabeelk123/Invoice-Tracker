@@ -1,0 +1,17 @@
+.venv
+.env
+.neon
+node_modules
+neon.ts
+package.json
+package-lock.json
+data
+tests
+__pycache__
+*.pyc
+*.xlsx
+.git
+.claude
+README.md
+IMPLEMENTATION_PLAN.md
+make_sample.py
