@@ -69,6 +69,24 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(r["errors"], [])
         self.assertEqual((r["lines"][0]["item"], r["lines"][0]["model"], r["lines"][0]["quantity"]), ("Aero", "A-1", 12))
 
+    def test_data_on_second_sheet_and_hidden_characters(self):
+        wb = Workbook()
+        wb.active.append(["Cover page"])
+        ws = wb.create_sheet("Order")
+        ws.append(["ITEM​", "MODEL", "COLOR", "QTY﻿"])
+        ws.append(["Case", "X1", "Black", 5])
+        buf = io.BytesIO()
+        wb.save(buf)
+        r = parse_order_file(buf.getvalue(), "o.xlsx")
+        self.assertEqual(r["errors"], [])
+        self.assertEqual((r["sheet"], r["lines"][0]["item"], r["lines"][0]["quantity"]), ("Order", "Case", 5))
+
+    def test_missing_header_error_shows_what_was_seen(self):
+        r = parse_order_file(make_xlsx([["Name", "Pieces"], ["a", 1]]), "o.xlsx")
+        msg = r["errors"][0]["message"]
+        self.assertIn("Headers seen", msg)
+        self.assertIn("Pieces", msg)
+
     def test_bad_quantities_all_reported(self):
         data = make_xlsx([["Item", "Model", "Color", "Quantity"],
                           ["A", "", "", None], ["B", "", "", "abc"], ["C", "", "", 2.5],

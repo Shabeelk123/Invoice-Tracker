@@ -23,7 +23,8 @@ def clean(value):
         return ""
     if isinstance(value, float) and value.is_integer():
         value = int(value)
-    return re.sub(r"\s+", " ", str(value)).strip()
+    text = re.sub(r"[​‌‍⁠﻿]", "", str(value))  # invisible characters
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def field_for(header):
@@ -64,10 +65,21 @@ def _read_rows(data, filename):
     name = (filename or "").lower()
     if name.endswith(".csv"):
         text = data.decode("utf-8-sig", errors="replace")
-        return "csv", [list(r) for r in csv.reader(io.StringIO(text))]
+        return [("csv", [list(r) for r in csv.reader(io.StringIO(text))])]
     wb = load_workbook(io.BytesIO(data), data_only=True)
-    ws = wb.worksheets[0]
-    return ws.title, [list(r) for r in ws.iter_rows(values_only=True)]
+    return [(ws.title, [list(r) for r in ws.iter_rows(values_only=True)]) for ws in wb.worksheets]
+
+
+def _find_header(rows):
+    for i, row in enumerate(rows[:20]):
+        found = {}
+        for c, cell in enumerate(row):
+            f = field_for(cell)
+            if f and f not in found:
+                found[f] = c
+        if "item" in found and "quantity" in found:
+            return i, found
+    return -1, {}
 
 
 def _key(l):
@@ -77,24 +89,24 @@ def _key(l):
 def parse_order_file(data, filename, mode="keep"):
     """mode='merge' sums duplicate item+model+color lines; 'keep' leaves them separate."""
     try:
-        sheet, rows = _read_rows(data, filename)
+        sheets = _read_rows(data, filename)
     except Exception:
         return {"lines": [], "duplicates": [], "sheet": None,
                 "errors": [{"row": None, "message": "File could not be read. Upload a valid .xlsx or .csv file."}]}
 
-    header_idx, cols = -1, {}
-    for i, row in enumerate(rows[:20]):
-        found = {}
-        for c, cell in enumerate(row):
-            f = field_for(cell)
-            if f and f not in found:
-                found[f] = c
-        if "item" in found and "quantity" in found:
-            header_idx, cols = i, found
+    # Use the first sheet that has a recognisable header row.
+    sheet, rows, header_idx, cols = sheets[0][0], sheets[0][1], -1, {}
+    for title, srows in sheets:
+        idx, found = _find_header(srows)
+        if idx >= 0:
+            sheet, rows, header_idx, cols = title, srows, idx, found
             break
     if header_idx < 0:
+        seen = [clean(c) for row in sheets[0][1][:20] for c in row if clean(c)][:8]
+        hint = f" Headers seen on sheet \"{sheets[0][0]}\": {', '.join(seen)}." if seen else \
+            f' Sheet "{sheets[0][0]}" has no readable text cells (a pasted picture cannot be read).'
         return {"lines": [], "duplicates": [], "sheet": sheet,
-                "errors": [{"row": None, "message": 'Could not find a header row with at least "Item" and "Quantity" columns'}]}
+                "errors": [{"row": None, "message": 'Could not find a header row with at least "Item" and "Quantity" columns.' + hint}]}
 
     def cell(row, field):
         c = cols.get(field)
