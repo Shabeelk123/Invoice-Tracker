@@ -10,7 +10,7 @@ from collections import OrderedDict
 from openpyxl import load_workbook
 
 SYNONYMS = {
-    "item": {"item", "items", "item name", "description", "product", "product name", "particulars"},
+    "item": {"item", "items", "item name", "description", "product", "product name", "particulars", "series"},
     "model": {"model", "model no", "model number", "model name"},
     "color": {"color", "colour", "colors", "colours"},
     "quantity": {"quantity", "qty", "qty.", "nos", "no of units", "units", "order qty", "ordered qty"},

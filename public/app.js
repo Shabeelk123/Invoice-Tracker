@@ -314,7 +314,6 @@ async function viewDashboard(token) {
     g.lines.push(l);
   }
   groups.sort((a, b) => b.id - a.id);
-  const SHOWN_GROUPS = 10;
   view.innerHTML = `
     <div class="page-head"><div><h1>${greet}, ${esc(me.name.split(' ')[0])}</h1>
       <p class="sub">${d.pending + d.partial ? `${num(d.pending + d.partial)} line${d.pending + d.partial === 1 ? '' : 's'} still waiting on a delivery.` : (d.lines ? 'Everything ordered has arrived.' : 'No orders yet.')}</p></div>
@@ -338,7 +337,7 @@ async function viewDashboard(token) {
     <section class="card" style="margin-bottom:16px">
       <div class="card-head"><h2>Still to arrive <span class="muted" style="font-weight:500">(${num(items.length)} line${items.length === 1 ? '' : 's'} in ${num(groups.length)} order${groups.length === 1 ? '' : 's'})</span></h2>
         ${groups.length ? '<span class="small muted">Select an order to see what is inside</span>' : ''}</div>
-      ${groups.length ? `<div class="grp-list">${groups.slice(0, SHOWN_GROUPS).map((g, i) => {
+      ${groups.length ? `<div class="grp-list">${groups.map((g, i) => {
         const units = g.lines.reduce((s, l) => s + l.pending, 0);
         const o = g.order;
         return `<details class="grp" ${i === 0 ? 'open' : ''}>
@@ -358,8 +357,7 @@ async function viewDashboard(token) {
                 <td class="num" data-l="Pending"><strong>${num(l.pending)}</strong></td><td>${pill(l.status)}</td></tr>`).join('')}</tbody></table></div>
             <div class="grp-foot"><a class="btn sm primary" href="#/order/${g.id}">Open full order ${ic('chevron')}</a></div>
           </div></details>`;
-      }).join('')}</div>
-        ${groups.length > SHOWN_GROUPS ? `<p class="small muted" style="padding:12px 20px">Showing the ${SHOWN_GROUPS} newest of ${num(groups.length)} orders. <a href="#/orders">See all orders</a>.</p>` : ''}`
+      }).join('')}</div>`
         : empty('check', 'All caught up', 'Every ordered item has been received.')}
     </section>
 

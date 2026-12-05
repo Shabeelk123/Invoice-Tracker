@@ -63,6 +63,12 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(r["lines"][0]["quantity"], 3)
         self.assertEqual(r["lines"][0]["row"], 4)
 
+    def test_sku_ean_series_sheet(self):
+        data = make_xlsx([["SKU", "EAN", "Series", "Color", "Model", "ORDER QTY"], ["S1", "123", "Aero", "Black", "A-1", 12]])
+        r = parse_order_file(data, "o.xlsx")
+        self.assertEqual(r["errors"], [])
+        self.assertEqual((r["lines"][0]["item"], r["lines"][0]["model"], r["lines"][0]["quantity"]), ("Aero", "A-1", 12))
+
     def test_bad_quantities_all_reported(self):
         data = make_xlsx([["Item", "Model", "Color", "Quantity"],
                           ["A", "", "", None], ["B", "", "", "abc"], ["C", "", "", 2.5],
