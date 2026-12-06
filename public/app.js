@@ -65,7 +65,7 @@ const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="no
 // Status = icon + label + colour, so meaning never depends on colour alone.
 const STATUS = {
   fulfilled: { label: 'Fulfilled', icon: 'check', color: 'var(--fulfilled)' },
-  partial: { label: 'Partial', icon: 'half', color: 'var(--partial)' },
+  partial: { label: 'Partially received', icon: 'half', color: 'var(--partial)' },
   pending: { label: 'Pending', icon: 'clock', color: 'var(--pending)' },
   excess: { label: 'Excess', icon: 'plus', color: 'var(--excess)' },
 };
@@ -361,7 +361,7 @@ async function viewDashboard(token) {
         ${tile('Orders', d.orders, `${d.ordersFulfilled} fully received`)}
         ${tile('Order Items', d.lines, 'across all orders')}
         ${tile('Pending orders', d.ordersPending, 'nothing received yet', 'var(--pending)')}
-        ${tile('Partial orders', d.ordersPartial, 'some items received', 'var(--partial)')}
+        ${tile('Partially received orders', d.ordersPartial, 'some items received', 'var(--partial)')}
       </div>
     </div>
 
@@ -430,7 +430,7 @@ async function viewOrders(token) {
     </section>`;
   function draw() {
     const c = orders.reduce((a, o) => ((a[o.status] = (a[o.status] || 0) + 1), a), {});
-    $('#ofilters').innerHTML = [['all', 'All orders', orders.length], ...['pending', 'partially received', 'fulfilled'].map((s) => [s, STATUS[s].label, c[s] || 0])]
+    $('#ofilters').innerHTML = [['all', 'All orders', orders.length], ...['pending', 'partial', 'fulfilled'].map((s) => [s, STATUS[s].label, c[s] || 0])]
       .map(([k, l, n]) => `<button class="filter" type="button" data-s="${k}" aria-pressed="${ui.status === k}">${l} <b>${n}</b></button>`).join('');
     $$('#ofilters .filter').forEach((b) => (b.onclick = () => { ui.status = b.dataset.s; draw(); }));
     const q = ui.q.trim().toLowerCase();
@@ -628,7 +628,7 @@ async function viewOrder(id, token) {
       <div class="tiles">
         <div class="tile"><div class="l">Items</div><div class="n">${num(items.length)}</div></div>
         <div class="tile"><div class="l"><i class="dot" style="--c:var(--fulfilled)"></i>Fulfilled</div><div class="n">${num(counts.fulfilled || 0)}</div></div>
-        <div class="tile"><div class="l"><i class="dot" style="--c:var(--partial)"></i>Partial</div><div class="n">${num(counts.partial || 0)}</div></div>
+        <div class="tile"><div class="l"><i class="dot" style="--c:var(--partial)"></i>Partially received</div><div class="n">${num(counts.partial || 0)}</div></div>
         <div class="tile"><div class="l"><i class="dot" style="--c:var(--pending)"></i>Pending</div><div class="n">${num(counts.pending || 0)}</div></div>
       </div></div>`;
   }
