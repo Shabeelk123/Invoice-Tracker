@@ -455,6 +455,7 @@ def create_app():
         )
         return {
             "orders": len(order_nos), "ordersFulfilled": statuses.count("fulfilled"),
+            "ordersPartial": statuses.count("partial"), "ordersPending": statuses.count("pending"),
             "lines": len(lines), "fulfilled": count("fulfilled"), "partial": count("partial"),
             "pending": count("pending"), "excess": count("excess"),
             "unitsOrdered": ordered, "unitsReceived": received,

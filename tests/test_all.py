@@ -272,6 +272,25 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"(<) Tj", r.content)
         self.assertIn(b"(script) Tj", r.content)
 
+    def test_dashboard_counts_orders_by_status(self):
+        orderer, store = self.client("o@t.com"), self.client("s@t.com")
+        today = date.today().isoformat()
+        base = orderer.get("/api/dashboard").json()
+        a = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Count A1", 5], ["Count A2", 5]])).json()["id"]
+        self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Count B1", 7]]))   # nothing received on this one
+        d = orderer.get("/api/dashboard").json()
+        self.assertEqual((d["ordersPending"] - base["ordersPending"], d["ordersPartial"] - base["ordersPartial"]), (2, 0))
+
+        # one item fully received, the other untouched: no single item is "partial", but the ORDER is
+        first = orderer.get(f"/api/orders/{a}").json()["items"][0]
+        store.post(f"/api/items/{first['id']}/receipts", json={"qty": 5, "date": today})
+        d = orderer.get("/api/dashboard").json()
+        self.assertEqual(d["partial"] - base["partial"], 0)                       # items
+        self.assertEqual(d["ordersPartial"] - base["ordersPartial"], 1)           # orders
+        self.assertEqual(d["ordersPending"] - base["ordersPending"], 1)
+        listed = {o["id"]: o["status"] for o in orderer.get("/api/orders").json()}
+        self.assertEqual(listed[a], "partial")                                    # same answer as the orders list
+
     def test_rename_order(self):
         orderer, store = self.client("o@t.com"), self.client("s@t.com")
         oid = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Rename chair", 3]])).json()["id"]

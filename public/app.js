@@ -307,9 +307,9 @@ const skeleton = (h = 120) => `<div class="skeleton" style="height:${h}px;margin
 const empty = (icon, title, text, action = '') => `<div class="empty"><div class="big">${ic(icon)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action ? `<p style="margin-top:14px">${action}</p>` : ''}</div>`;
 
 // ---------- segmented bar (status split of lines) ----------
-function segBar(counts, unit = 'lines') {
+function segBar(counts, unit = 'items') {
   const total = STATUS_ORDER.reduce((s, k) => s + (counts[k] || 0), 0);
-  if (!total) return '<p class="muted small">No lines yet.</p>';
+  if (!total) return '<p class="muted small">No items yet.</p>';
   const parts = STATUS_ORDER.filter((k) => counts[k] > 0);
   const label = parts.map((k) => `${STATUS[k].label} ${counts[k]}`).join(', ');
   return `
@@ -353,14 +353,15 @@ async function viewDashboard(token) {
       <section class="card card-pad" aria-labelledby="h-prog">
         <h2 id="h-prog" class="muted" style="font-size:13.5px;font-weight:600">Units received</h2>
         <div class="hero" style="margin-top:8px">${d.percent}%<small> &nbsp;${num(d.unitsReceived)} of ${num(d.unitsOrdered)} units</small></div>
-        ${segBar(counts)}
+        <p class="small muted" style="margin:14px 0 6px">Order items by status</p>
+        ${segBar(counts, 'items')}
         ${d.excess ? `<div class="callout info" style="margin-bottom:0">${ic('plus')}<span>${d.excess} item${d.excess === 1 ? '' : 's'} received more than ordered.</span></div>` : ''}
       </section>
       <div class="tiles">
         ${tile('Orders', d.orders, `${d.ordersFulfilled} fully received`)}
         ${tile('Order Items', d.lines, 'across all orders')}
-        ${tile('Pending', d.pending, 'nothing received yet', 'var(--pending)')}
-        ${tile('Partial', d.partial, 'some received', 'var(--partial)')}
+        ${tile('Pending orders', d.ordersPending, 'nothing received yet', 'var(--pending)')}
+        ${tile('Partial orders', d.ordersPartial, 'some items received', 'var(--partial)')}
       </div>
     </div>
 
@@ -429,7 +430,7 @@ async function viewOrders(token) {
     </section>`;
   function draw() {
     const c = orders.reduce((a, o) => ((a[o.status] = (a[o.status] || 0) + 1), a), {});
-    $('#ofilters').innerHTML = [['all', 'All', orders.length], ...['pending', 'partial', 'fulfilled'].map((s) => [s, STATUS[s].label, c[s] || 0])]
+    $('#ofilters').innerHTML = [['all', 'All orders', orders.length], ...['pending', 'partially received', 'fulfilled'].map((s) => [s, STATUS[s].label, c[s] || 0])]
       .map(([k, l, n]) => `<button class="filter" type="button" data-s="${k}" aria-pressed="${ui.status === k}">${l} <b>${n}</b></button>`).join('');
     $$('#ofilters .filter').forEach((b) => (b.onclick = () => { ui.status = b.dataset.s; draw(); }));
     const q = ui.q.trim().toLowerCase();
