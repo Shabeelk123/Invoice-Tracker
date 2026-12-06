@@ -30,7 +30,7 @@ function ageChip(s) {
   const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.max(0, Math.round((midnight(new Date()) - midnight(d)) / 86400000));
   const tone = days >= 14 ? 'old' : days >= 7 ? 'aging' : '';
-  return `<span class="age ${tone}" data-tip="Days since this order was placed">${days === 0 ? 'Ordered today' : `${num(days)} day${days === 1 ? '' : 's'} since ordered`}</span>`;
+  return `<span class="age ${tone}" data-tip="Days since this order was placed">${days === 0 ? 'Ordered today' : `Ordered ${num(days)} day${days === 1 ? '' : 's'} ago`}</span>`;
 }
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
@@ -231,7 +231,7 @@ function showLogin() {
   el.hidden = false;
   el.innerHTML = `
     <section class="login-art" aria-hidden="true">
-      <div class="brand">${xlogo('xl-lg')}</div>
+      <div class="brand"><span class="logo"></span><span>Order Receiving</span></div>
       <div>
         <h2>Know exactly what has arrived, and what hasn't.</h2>
         <p>Upload an order sheet, let the store confirm each delivery, and see pending, partial and fulfilled items in one place.</p>
@@ -345,7 +345,7 @@ async function viewDashboard(token) {
   }
   groups.sort((a, b) => b.id - a.id);
   view.innerHTML = `
-    <div class="page-head"><div><div class="company" aria-label="X TEL TRADING LLC">${xlogo('xl-sm')}<span>TRADING LLC</span></div><h1>${greet}, ${esc(me.name.split(' ')[0])}</h1>
+    <div class="page-head"><div><h1>${greet}, ${esc(me.name.split(' ')[0])}</h1>
       <p class="sub">${d.pending + d.partial ? `${num(d.pending + d.partial)} item${d.pending + d.partial === 1 ? '' : 's'} still waiting on a delivery.` : (d.lines ? 'Everything ordered has arrived.' : 'No orders yet.')}</p></div>
       ${me.role === 'orderer' ? `<a class="btn primary" href="#/upload">${ic('upload')}Upload order</a>` : `<a class="btn primary" href="#/orders">${ic('truck')}Receive deliveries</a>`}</div>
 
@@ -374,8 +374,8 @@ async function viewDashboard(token) {
           <summary>
             <span class="grp-chev">${ic('chevron')}</span>
             <span class="grp-main"><span class="cell-title">${esc(g.no)}</span><span class="cell-sub">${o ? esc(o.file_name) + ' · ' + fmtDate(o.uploaded_at) : ''}</span></span>
-            <span class="grp-stat"><strong>${num(g.lines.length)}</strong> item${g.lines.length === 1 ? '' : 's'} · <strong>${num(units)}</strong> unit${units === 1 ? '' : 's'} to come${o ? `<br>${ageChip(o.uploaded_at)}` : ''}</span>
-            ${o ? `<span class="grp-meter">${meter(o.received, o.ordered)}<span class="cell-sub">${o.percent}% received</span></span>` : ''}
+            <span class="grp-stat"><strong>${num(g.lines.length)}</strong> item${g.lines.length === 1 ? '' : 's'} · <strong>${num(units)}</strong> unit${units === 1 ? '' : 's'} to come</span>
+            ${o ? `<span class="grp-side">${ageChip(o.uploaded_at)}<span class="grp-meter">${meter(o.received, o.ordered)}<span class="cell-sub">${o.percent}% received</span></span></span>` : ''}
           </summary>
           <div class="grp-body">
             <div class="table-wrap cards"><table>
@@ -435,10 +435,10 @@ async function viewOrders(token) {
     const q = ui.q.trim().toLowerCase();
     const rows = orders.filter((o) => (ui.status === 'all' || o.status === ui.status) && (!q || `${o.order_no} ${o.file_name} ${o.orderer_name}`.toLowerCase().includes(q)));
     $('#otable').innerHTML = rows.length ? `<div class="table-wrap cards"><table>
-      <thead><tr><th>Order</th><th>Uploaded</th><th>By</th><th class="num">Items</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Order</th><th>Uploaded</th><th class="hide-md">By</th><th class="num">Items</th><th>Progress</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows.map((o) => `<tr class="row" tabindex="0" data-id="${o.id}">
         <td class="main"><span class="cell-title">${esc(o.order_no)}</span><div class="cell-sub">${esc(o.file_name)}</div></td>
-        <td data-l="Uploaded">${fmtDate(o.uploaded_at)}${o.status === 'pending' || o.status === 'partial' ? `<div class="cell-sub">${ageChip(o.uploaded_at)}</div>` : ''}</td><td data-l="By" class="hide-sm">${esc(o.orderer_name)}</td>
+        <td data-l="Uploaded">${fmtDate(o.uploaded_at)}${o.status === 'pending' || o.status === 'partial' ? `<div class="cell-sub">${ageChip(o.uploaded_at)}</div>` : ''}</td><td data-l="By" class="hide-sm hide-md">${esc(o.orderer_name)}</td>
         <td class="num" data-l="Items">${num(o.lines)}</td>
         <td><div class="meter-cell">${meter(o.received, o.ordered)}<span class="cell-sub">${num(o.received)} / ${num(o.ordered)} units · ${o.percent}%</span></div></td>
         <td>${pill(o.status)}</td>
@@ -641,14 +641,14 @@ async function viewOrder(id, token) {
     const q = ui.q.trim().toLowerCase();
     const rows = items.filter((l) => (ui.status === 'all' || l.status === ui.status) && (!q || `${l.item} ${l.model} ${l.color}`.toLowerCase().includes(q)));
     $('#lines').innerHTML = rows.length ? `<div class="table-wrap cards"><table>
-      <thead><tr><th>Item</th><th>Model</th><th>Color</th><th class="num">Ordered</th><th>Received</th><th class="num">Pending</th><th>Last received</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Item</th><th>Model</th><th>Color</th><th class="num">Ordered</th><th>Received</th><th class="num">Pending</th><th class="hide-md">Last received</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows.map((l) => `<tr class="row" tabindex="0" data-id="${l.id}" aria-label="${esc(l.item)}, ${STATUS[l.status].label}">
         <td class="main"><span class="cell-title">${esc(l.item)}</span>${l.note ? ` <span class="note-flag" data-tip="${esc(l.note)}">${ic('note')}</span>` : ''}</td>
         <td data-l="Model">${esc(l.model) || '—'}</td><td data-l="Color">${esc(l.color) || '—'}</td>
         <td class="num" data-l="Ordered">${num(l.ordered_qty)}</td>
         <td><div class="meter-cell">${meter(l.received, l.ordered_qty)}<span class="cell-sub">${num(l.received)} of ${num(l.ordered_qty)}</span></div></td>
         <td class="num" data-l="Pending"><strong>${num(l.pending)}</strong></td>
-        <td data-l="Last received">${fmtDate(l.last_received)}</td>
+        <td data-l="Last received" class="hide-md">${fmtDate(l.last_received)}</td>
         <td>${pill(l.status)}</td>
         <td class="num hide-sm"><button class="btn sm ${isStore && l.pending > 0 ? 'primary' : ''}" type="button" data-open="${l.id}">${isStore ? (l.pending > 0 ? 'Receive' : 'View') : 'Details'}</button></td></tr>`).join('')}</tbody></table></div>`
       : empty('search', 'No lines match', 'Try a different search or filter.');

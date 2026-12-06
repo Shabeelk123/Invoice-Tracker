@@ -56,7 +56,7 @@ body { margin: 0; font: 14.5px/1.5 var(--font); background: var(--bg); color: va
 /* Long unbreakable text (file names, model codes) must wrap, never widen the page. */
 .page-head > *, .title-row > *, .card-head > *, .file-row > *, .callout > *, .d-head > *, .toolbar > *, .usercard > * { min-width: 0; }
 h1, h2, .sub, .cell-sub, .chip, .crumbs, .callout, .file-row strong, .d-head h2 { overflow-wrap: anywhere; }
-td { overflow-wrap: break-word; }
+td { overflow-wrap: anywhere; }  /* "anywhere" (unlike break-word) also shrinks a column's minimum width, so long codes never force sideways scrolling */
 .grid > * { min-width: 0; }
 [hidden] { display: none !important; }
 h1, h2, h3, p { margin: 0; }
@@ -105,17 +105,15 @@ label.field { display: block; font-weight: 600; font-size: 13px; margin: 14px 0 
 .brand.stack { flex-direction: column; align-items: flex-start; gap: 6px; }
 .xlogo img { display: block; width: auto; }
 .xlogo .on-dark { display: none; }
-.xl-lg img { height: 56px; } .xl-md img { height: 34px; } .xl-sm img { height: 22px; }
+.xl-md img { height: 38px; } .xl-sm img { height: 24px; }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .xlogo .on-light { display: none; }
   :root:where(:not([data-theme="light"])) .xlogo .on-dark { display: block; }
 }
 :root[data-theme="dark"] .xlogo .on-light { display: none; }
 :root[data-theme="dark"] .xlogo .on-dark { display: block; }
-#login .login-art .xlogo .on-light { display: none; }   /* the login banner is always blue: use the white lettering */
-#login .login-art .xlogo .on-dark { display: block; }
-.company { display: flex; align-items: center; gap: 10px; }
-.brand.sm { padding: 0; }
+.co { font-size: 11px; font-weight: 700; letter-spacing: .16em; color: var(--ink-2); white-space: nowrap; }
+.brand.sm { padding: 0; gap: 10px; }
 .brand.sm .logo { width: 28px; height: 28px; border-radius: 8px; }
 #nav { display: flex; flex-direction: column; gap: 2px; }
 #nav a { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: var(--r-sm); color: var(--ink-2); font-weight: 600; text-decoration: none; }
@@ -199,15 +197,16 @@ tr.row:focus-visible { outline-offset: -2px; }
 
 /* ============ Dashboard: lines still to arrive, grouped by order ============ */
 .grp { border-bottom: 2px solid var(--line-strong); }
-.company { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--accent); margin-bottom: 4px; }
-.age { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line-strong); white-space: nowrap; }
+.age { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line-strong); white-space: nowrap; }
 .age.aging { color: var(--on-warn); background: color-mix(in srgb, var(--warn) 35%, transparent); border-color: var(--warn); }
 .age.old { color: var(--crit); background: color-mix(in srgb, var(--crit) 14%, transparent); border-color: var(--crit); }
 .note-card { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); border-color: var(--warn); border-left-width: 5px; }
 .note-card label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
 .note-card textarea { min-height: 130px; border-color: color-mix(in srgb, var(--warn) 70%, var(--line-strong)); }
 .grp:last-child { border-bottom: 0; }
-.grp > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) minmax(120px, 0.8fr); gap: 8px 16px; align-items: center; padding: 14px 20px; }
+.grp > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) minmax(150px, 0.8fr); gap: 8px 16px; align-items: center; padding: 14px 20px; }
+.grp-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; min-width: 0; }
+.grp-side .grp-meter { align-self: stretch; }
 .grp > summary::-webkit-details-marker { display: none; }
 .grp > summary:hover { background: var(--surface-2); }
 .grp > summary:focus-visible { outline-offset: -2px; }
@@ -307,6 +306,13 @@ tr.row:focus-visible { outline-offset: -2px; }
 @keyframes rise { from { transform: translateY(30px); opacity: 0; } }
 
 /* ============ Responsive ============ */
+@media (max-width: 1180px) {
+  /* Narrower content area (sidebar still visible): tighter cells, and drop the least important columns so tables never scroll sideways. */
+  th, td { padding-left: 10px; padding-right: 10px; }
+  .hide-md { display: none; }
+  .meter-cell { min-width: 100px; }
+  .meter { min-width: 60px; }
+}
 @media (max-width: 1000px) {
   .dash-top { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -331,8 +337,14 @@ tr.row:focus-visible { outline-offset: -2px; }
   .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); text-decoration: none; border-radius: 10px; }
   .tabbar a[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
   .page-head h1 { font-size: 21px; }
-  .grp > summary { grid-template-columns: auto minmax(0, 1fr); padding: 14px; }
-  .grp-stat, .grp-meter { grid-column: 2; }
+  /* phone: name on the left, age chip top right, then the counts and the progress bar underneath */
+  .grp > summary { grid-template-columns: auto minmax(0, 1fr) auto; padding: 14px; }
+  .grp-side { display: contents; }
+  .grp-chev { grid-area: 1 / 1; }
+  .grp-main { grid-area: 1 / 2; }
+  .grp-side .age { grid-area: 1 / 3; align-self: start; }
+  .grp-stat { grid-area: 2 / 2 / 3 / 4; }
+  .grp-side .grp-meter { grid-area: 3 / 2 / 4 / 4; }
   .grp-body { padding: 0 12px 14px; }
   .hero { font-size: 46px; }
   .search input { width: 100%; }
