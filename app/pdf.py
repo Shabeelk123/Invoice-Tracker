@@ -85,11 +85,18 @@ def build_order_pdf(order, items, only_pending=False):
         ),
     ]
     if order.get("note"):
-        story += [Paragraph("Order note", h2), Paragraph(_p(order["note"]).replace("\n", "<br/>"), body)]
+        note_box = Table([[Paragraph(_p(order["note"]).replace("\n", "<br/>"), body)]], colWidths=[269 * mm])
+        note_box.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fff4d6")),
+            ("LINEBEFORE", (0, 0), (0, -1), 3, colors.HexColor("#fbb315")),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story += [Paragraph("Order note", h2), note_box]
 
-    story.append(Paragraph("Lines still to arrive" if only_pending else "All lines", h2))
+    story.append(Paragraph("Items still to arrive" if only_pending else "All items", h2))
     if not items:
-        story.append(Paragraph("Nothing pending: every line has been received.", body))
+        story.append(Paragraph("Nothing pending: every item has been received.", body))
     else:
         rows = [[Paragraph(t, head_r if t in ("ORDERED", "RECEIVED", "PENDING") else head)
                  for t in ("ITEM", "MODEL", "COLOR", "ORDERED", "RECEIVED", "PENDING", "LAST RECEIVED", "STATUS", "NOTE")]]

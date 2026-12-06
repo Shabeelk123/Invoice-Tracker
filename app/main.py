@@ -2,6 +2,7 @@
 import hashlib
 import io
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -356,6 +357,19 @@ def create_app():
         db.commit()
         return {"ok": True}
 
+    @app.patch("/api/orders/{order_id}/name")
+    def rename_order(order_id: int, user: Orderer, db: Db, data: JsonBody):
+        order = require_order(db, order_id)
+        name = re.sub(r"\s+", " ", str(data.get("name", ""))).strip()
+        if not name:
+            raise ApiError(400, "Order name cannot be empty")
+        if len(name) > 80:
+            raise ApiError(400, "Order name can be at most 80 characters")
+        db.execute("UPDATE orders SET order_no = ? WHERE id = ?", (name, order_id))
+        dbm.audit(db, user["id"], "rename", "order", order_id, {"from": order["order_no"], "to": name})
+        db.commit()
+        return {"ok": True, "order_no": name}
+
     def live_item(db, item_id):
         """A line, but only if its order has not been deleted."""
         return db.execute(
@@ -455,7 +469,8 @@ def create_app():
         only_pending = filter == "pending"
         items = [l for l in get_items(db, order_id) if not only_pending or l["status"] in ("pending", "partial")]
         pdf = build_order_pdf(dict(order), items, only_pending)
-        fname = f"{order['order_no']}-{'pending' if only_pending else 'all'}.pdf"
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(order["order_no"])).strip("_") or "order"  # names are user-editable
+        fname = f"{safe}-{'pending' if only_pending else 'all'}.pdf"
         return Response(
             content=pdf,
             media_type="application/pdf",

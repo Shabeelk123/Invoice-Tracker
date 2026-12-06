@@ -19,6 +19,19 @@ function fmtDate(s) {
   const d = str.length === 10 ? new Date(+str.slice(0, 4), +str.slice(5, 7) - 1, +str.slice(8, 10)) : new Date(str.replace(' ', 'T') + 'Z');
   return Number.isNaN(d.getTime()) ? esc(str.slice(0, 10)) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+// Company logo: one image for light surfaces (dark lettering) and one for dark surfaces (white lettering); CSS picks by theme.
+const xlogo = (cls = '') => `<span class="xlogo ${cls}"><img class="on-light" src="/logo-light-bg.png" alt="X TEL"><img class="on-dark" src="/logo-dark-bg.png" alt="" aria-hidden="true"></span>`;
+// How long an order has been waiting, counted in calendar days from the day it was ordered (uploaded).
+function ageChip(s) {
+  if (!s) return '';
+  const str = String(s);
+  const d = new Date(str.length === 10 ? str + 'T00:00:00' : str.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(d.getTime())) return '';
+  const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.max(0, Math.round((midnight(new Date()) - midnight(d)) / 86400000));
+  const tone = days >= 14 ? 'old' : days >= 7 ? 'aging' : '';
+  return `<span class="age ${tone}" data-tip="Days since this order was placed">${days === 0 ? 'Ordered today' : `${num(days)} day${days === 1 ? '' : 's'} since ordered`}</span>`;
+}
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 // ---------- icons (inline SVG, stroke style) ----------
@@ -116,6 +129,23 @@ function confirmDialog({ title, message, confirmText = 'Confirm', danger = false
   });
 }
 
+// Asks for one line of text. Resolves with the text, or null if cancelled.
+function promptDialog({ title, label, value = '', confirmText = 'Save', maxLength = 80 }) {
+  return new Promise((resolve) => {
+    const d = $('#dlg');
+    d.innerHTML = `<form method="dialog" class="dlg-in">
+      <h2>${esc(title)}</h2>
+      <label class="field" for="dlgInput" style="margin-top:6px">${esc(label)}</label>
+      <input id="dlgInput" name="v" value="${esc(value)}" maxlength="${maxLength}" required autocomplete="off">
+      <div class="dlg-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="ok">${esc(confirmText)}</button></div></form>`;
+    d.returnValue = '';
+    d.onclose = () => resolve(d.returnValue === 'ok' ? d.querySelector('#dlgInput').value.trim() : null);
+    d.showModal();
+    const inp = d.querySelector('#dlgInput'); inp.focus(); inp.select();
+  });
+}
+
 let lastFocus = null;
 let onDrawerClose = null;
 function openDrawer(html, onClose) {
@@ -201,7 +231,7 @@ function showLogin() {
   el.hidden = false;
   el.innerHTML = `
     <section class="login-art" aria-hidden="true">
-      <div class="brand"><span class="logo"></span><span>Receiving</span></div>
+      <div class="brand">${xlogo('xl-lg')}</div>
       <div>
         <h2>Know exactly what has arrived, and what hasn't.</h2>
         <p>Upload an order sheet, let the store confirm each delivery, and see pending, partial and fulfilled items in one place.</p>
@@ -315,8 +345,8 @@ async function viewDashboard(token) {
   }
   groups.sort((a, b) => b.id - a.id);
   view.innerHTML = `
-    <div class="page-head"><div><h1>${greet}, ${esc(me.name.split(' ')[0])}</h1>
-      <p class="sub">${d.pending + d.partial ? `${num(d.pending + d.partial)} line${d.pending + d.partial === 1 ? '' : 's'} still waiting on a delivery.` : (d.lines ? 'Everything ordered has arrived.' : 'No orders yet.')}</p></div>
+    <div class="page-head"><div><div class="company" aria-label="X TEL TRADING LLC">${xlogo('xl-sm')}<span>TRADING LLC</span></div><h1>${greet}, ${esc(me.name.split(' ')[0])}</h1>
+      <p class="sub">${d.pending + d.partial ? `${num(d.pending + d.partial)} item${d.pending + d.partial === 1 ? '' : 's'} still waiting on a delivery.` : (d.lines ? 'Everything ordered has arrived.' : 'No orders yet.')}</p></div>
       ${me.role === 'orderer' ? `<a class="btn primary" href="#/upload">${ic('upload')}Upload order</a>` : `<a class="btn primary" href="#/orders">${ic('truck')}Receive deliveries</a>`}</div>
 
     <div class="grid dash-top">
@@ -324,27 +354,27 @@ async function viewDashboard(token) {
         <h2 id="h-prog" class="muted" style="font-size:13.5px;font-weight:600">Units received</h2>
         <div class="hero" style="margin-top:8px">${d.percent}%<small> &nbsp;${num(d.unitsReceived)} of ${num(d.unitsOrdered)} units</small></div>
         ${segBar(counts)}
-        ${d.excess ? `<div class="callout info" style="margin-bottom:0">${ic('plus')}<span>${d.excess} line${d.excess === 1 ? '' : 's'} received more than ordered.</span></div>` : ''}
+        ${d.excess ? `<div class="callout info" style="margin-bottom:0">${ic('plus')}<span>${d.excess} item${d.excess === 1 ? '' : 's'} received more than ordered.</span></div>` : ''}
       </section>
       <div class="tiles">
         ${tile('Orders', d.orders, `${d.ordersFulfilled} fully received`)}
-        ${tile('Order lines', d.lines, 'across all orders')}
+        ${tile('Order Items', d.lines, 'across all orders')}
         ${tile('Pending', d.pending, 'nothing received yet', 'var(--pending)')}
         ${tile('Partial', d.partial, 'some received', 'var(--partial)')}
       </div>
     </div>
 
     <section class="card" style="margin-bottom:16px">
-      <div class="card-head"><h2>Still to arrive <span class="muted" style="font-weight:500">(${num(items.length)} line${items.length === 1 ? '' : 's'} in ${num(groups.length)} order${groups.length === 1 ? '' : 's'})</span></h2>
+      <div class="card-head"><h2>Still to arrive <span class="muted" style="font-weight:500">(${num(items.length)} item${items.length === 1 ? '' : 's'} in ${num(groups.length)} order${groups.length === 1 ? '' : 's'})</span></h2>
         ${groups.length ? '<span class="small muted">Select an order to see what is inside</span>' : ''}</div>
-      ${groups.length ? `<div class="grp-list">${groups.map((g, i) => {
+      ${groups.length ? `<div class="grp-list">${groups.map((g) => {
         const units = g.lines.reduce((s, l) => s + l.pending, 0);
         const o = g.order;
-        return `<details class="grp" ${i === 0 ? 'open' : ''}>
+        return `<details class="grp">
           <summary>
             <span class="grp-chev">${ic('chevron')}</span>
             <span class="grp-main"><span class="cell-title">${esc(g.no)}</span><span class="cell-sub">${o ? esc(o.file_name) + ' · ' + fmtDate(o.uploaded_at) : ''}</span></span>
-            <span class="grp-stat"><strong>${num(g.lines.length)}</strong> line${g.lines.length === 1 ? '' : 's'} · <strong>${num(units)}</strong> unit${units === 1 ? '' : 's'} to come</span>
+            <span class="grp-stat"><strong>${num(g.lines.length)}</strong> item${g.lines.length === 1 ? '' : 's'} · <strong>${num(units)}</strong> unit${units === 1 ? '' : 's'} to come${o ? `<br>${ageChip(o.uploaded_at)}` : ''}</span>
             ${o ? `<span class="grp-meter">${meter(o.received, o.ordered)}<span class="cell-sub">${o.percent}% received</span></span>` : ''}
           </summary>
           <div class="grp-body">
@@ -405,11 +435,11 @@ async function viewOrders(token) {
     const q = ui.q.trim().toLowerCase();
     const rows = orders.filter((o) => (ui.status === 'all' || o.status === ui.status) && (!q || `${o.order_no} ${o.file_name} ${o.orderer_name}`.toLowerCase().includes(q)));
     $('#otable').innerHTML = rows.length ? `<div class="table-wrap cards"><table>
-      <thead><tr><th>Order</th><th>Uploaded</th><th>By</th><th class="num">Lines</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Order</th><th>Uploaded</th><th>By</th><th class="num">Items</th><th>Progress</th><th>Status</th><th></th></tr></thead>
       <tbody>${rows.map((o) => `<tr class="row" tabindex="0" data-id="${o.id}">
         <td class="main"><span class="cell-title">${esc(o.order_no)}</span><div class="cell-sub">${esc(o.file_name)}</div></td>
-        <td data-l="Uploaded">${fmtDate(o.uploaded_at)}</td><td data-l="By" class="hide-sm">${esc(o.orderer_name)}</td>
-        <td class="num" data-l="Lines">${num(o.lines)}</td>
+        <td data-l="Uploaded">${fmtDate(o.uploaded_at)}${o.status === 'pending' || o.status === 'partial' ? `<div class="cell-sub">${ageChip(o.uploaded_at)}</div>` : ''}</td><td data-l="By" class="hide-sm">${esc(o.orderer_name)}</td>
+        <td class="num" data-l="Items">${num(o.lines)}</td>
         <td><div class="meter-cell">${meter(o.received, o.ordered)}<span class="cell-sub">${num(o.received)} / ${num(o.ordered)} units · ${o.percent}%</span></div></td>
         <td>${pill(o.status)}</td>
         <td class="num hide-sm">${o.hasNotes ? `<span class="note-flag" data-tip="This order has notes">${ic('note')}</span>` : ''}${me.role === 'orderer' ? `<button class="icon-btn del-order" type="button" data-id="${o.id}" aria-label="Delete ${esc(o.order_no)}" data-tip="Delete order">${ic('trash')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
@@ -484,7 +514,7 @@ function viewUpload() {
           <button class="btn sm" id="change" type="button">Choose another file</button></div>
       </section>
       <div class="sum">
-        <div class="tile"><div class="l">Lines</div><div class="n">${num(r.lines.length)}</div></div>
+        <div class="tile"><div class="l">Items</div><div class="n">${num(r.lines.length)}</div></div>
         <div class="tile"><div class="l">Total units</div><div class="n">${num(units)}</div></div>
         <div class="tile"><div class="l">Problems</div><div class="n" style="color:${r.errors.length ? 'var(--crit)' : 'inherit'}">${num(r.errors.length)}</div></div>
       </div>
@@ -542,19 +572,19 @@ async function viewOrder(id, token) {
   function shell() {
     const { order } = data;
     view.innerHTML = `
-      <div class="crumbs"><a href="#/orders">Orders</a>${ic('chevron')}<span>${esc(order.order_no)}</span></div>
+      <div class="crumbs"><a href="#/orders">Orders</a>${ic('chevron')}<span id="crumbName">${esc(order.order_no)}</span></div>
       <div class="page-head">
-        <div><div class="title-row"><h1>${esc(order.order_no)}</h1><span id="ostatus"></span></div>
+        <div><div class="title-row"><h1 id="orderTitle">${esc(order.order_no)}</h1>${me.role === 'orderer' ? `<button class="icon-btn" id="renameOrder" type="button" aria-label="Rename order" data-tip="Rename order">${ic('edit')}</button>` : ''}<span id="ostatus"></span></div>
           <p class="sub">Uploaded ${fmtDate(order.uploaded_at)} by ${esc(order.orderer_name)} · ${esc(order.file_name)}</p></div>
         <div class="actions">
-          <a class="btn" href="/api/orders/${id}/export?filter=pending" data-tip="Download the lines still to arrive as a PDF">${ic('download')}Pending PDF</a>
-          <a class="btn" href="/api/orders/${id}/export" data-tip="Download every line as a PDF">${ic('download')}All lines PDF</a>
+          <a class="btn" href="/api/orders/${id}/export?filter=pending" data-tip="Download the lines still to arrive as a PDF">${ic('download')}Pending Items</a>
+          <a class="btn" href="/api/orders/${id}/export" data-tip="Download every line as a PDF">${ic('download')}Order overview</a>
           ${me.role === 'orderer' ? `<button class="btn danger" id="delOrder" type="button">${ic('trash')}Delete</button>` : ''}
         </div>
       </div>
       <div id="summary"></div>
-      <section class="card card-pad" style="margin-bottom:16px">
-        <label class="field" for="orderNote" style="margin-top:0">Order note</label>
+      <section class="card card-pad note-card" style="margin-bottom:16px">
+        <label class="field" for="orderNote" style="margin-top:0">${ic('note')}Order note</label>
         <textarea id="orderNote" maxlength="1000" placeholder="Overall note or feedback about this order">${esc(order.note)}</textarea>
         <div class="actions" style="margin-top:10px"><button class="btn" id="saveOrderNote" type="button">Save note</button></div>
       </section>
@@ -569,6 +599,14 @@ async function viewOrder(id, token) {
     if ($('#delOrder')) $('#delOrder').onclick = guard(async () => {
       const received = data.items.reduce((s, l) => s + l.received, 0);
       if (await deleteOrderFlow({ id, order_no: data.order.order_no, lines: data.items.length, received })) location.hash = '#/orders';
+    });
+    if ($('#renameOrder')) $('#renameOrder').onclick = guard(async () => {
+      const name = await promptDialog({ title: 'Rename order', label: 'Order name', value: data.order.order_no });
+      if (name === null || name === data.order.order_no) return;
+      const out = await api(`/orders/${id}/name`, { method: 'PATCH', json: { name } });
+      data.order.order_no = out.order_no;
+      $('#orderTitle').textContent = out.order_no; $('#crumbName').textContent = out.order_no;
+      toast('Order renamed');
     });
     $('#saveOrderNote').onclick = guard(async () => {
       await api(`/orders/${id}/note`, { method: 'PATCH', json: { note: $('#orderNote').value } });
@@ -587,7 +625,7 @@ async function viewOrder(id, token) {
         <div class="hero" style="margin-top:8px;font-size:44px">${pct(received, ordered)}%<small> &nbsp;${num(received)} of ${num(ordered)} units</small></div>
         ${segBar(counts)}</section>
       <div class="tiles">
-        <div class="tile"><div class="l">Lines</div><div class="n">${num(items.length)}</div></div>
+        <div class="tile"><div class="l">Items</div><div class="n">${num(items.length)}</div></div>
         <div class="tile"><div class="l"><i class="dot" style="--c:var(--fulfilled)"></i>Fulfilled</div><div class="n">${num(counts.fulfilled || 0)}</div></div>
         <div class="tile"><div class="l"><i class="dot" style="--c:var(--partial)"></i>Partial</div><div class="n">${num(counts.partial || 0)}</div></div>
         <div class="tile"><div class="l"><i class="dot" style="--c:var(--pending)"></i>Pending</div><div class="n">${num(counts.pending || 0)}</div></div>

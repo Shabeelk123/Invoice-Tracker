@@ -272,6 +272,29 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"(<) Tj", r.content)
         self.assertIn(b"(script) Tj", r.content)
 
+    def test_rename_order(self):
+        orderer, store = self.client("o@t.com"), self.client("s@t.com")
+        oid = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Rename chair", 3]])).json()["id"]
+        self.assertEqual(store.patch(f"/api/orders/{oid}/name", json={"name": "X"}).status_code, 403)
+        self.assertEqual(self.client().patch(f"/api/orders/{oid}/name", json={"name": "X"}).status_code, 401)
+        self.assertEqual(orderer.patch(f"/api/orders/{oid}/name", json={"name": "   "}).status_code, 400)
+        self.assertEqual(orderer.patch(f"/api/orders/{oid}/name", json={"name": "x" * 81}).status_code, 400)
+
+        name = '  Dec  "Phones" <batch>\r\nSplit  '
+        r = orderer.patch(f"/api/orders/{oid}/name", json={"name": name})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["order_no"], 'Dec "Phones" <batch> Split')
+        self.assertEqual(store.get(f"/api/orders/{oid}").json()["order"]["order_no"], 'Dec "Phones" <batch> Split')
+        self.assertIn('Dec "Phones" <batch> Split', [o["order_no"] for o in orderer.get("/api/orders").json()])
+
+        # the download filename stays header-safe whatever the name contains
+        d = orderer.get(f"/api/orders/{oid}/export").headers["content-disposition"]
+        self.assertRegex(d, r'^attachment; filename="[A-Za-z0-9._-]+-all\.pdf"$')
+        self.assertEqual(orderer.get(f"/api/orders/{oid}/export").status_code, 200)
+
+        conn = dbm.connect()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'rename' AND entity_id = ?", (oid,)).fetchone()[0], 1)
+
     def test_delete_order(self):
         orderer, store = self.client("o@t.com"), self.client("s@t.com")
         data = make_xlsx([["Item", "Model", "Color", "Quantity"], ["Delete me chair", "DM1", "Teal", 5]])

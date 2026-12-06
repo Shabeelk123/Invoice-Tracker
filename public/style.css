@@ -102,6 +102,19 @@ label.field { display: block; font-weight: 600; font-size: 13px; margin: 14px 0 
 .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 20px; font-weight: 700; line-height: 1.2; }
 .brand small { font-weight: 500; font-size: 12px; }
 .logo { width: 34px; height: 34px; border-radius: 9px; background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 7l8 4.4v9.2L16 25l-8-4.4v-9.2z' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M8.5 11.5L16 16l7.5-4.5M16 16v8.5' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E") center/100% no-repeat; flex: none; }
+.brand.stack { flex-direction: column; align-items: flex-start; gap: 6px; }
+.xlogo img { display: block; width: auto; }
+.xlogo .on-dark { display: none; }
+.xl-lg img { height: 56px; } .xl-md img { height: 34px; } .xl-sm img { height: 22px; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .xlogo .on-light { display: none; }
+  :root:where(:not([data-theme="light"])) .xlogo .on-dark { display: block; }
+}
+:root[data-theme="dark"] .xlogo .on-light { display: none; }
+:root[data-theme="dark"] .xlogo .on-dark { display: block; }
+#login .login-art .xlogo .on-light { display: none; }   /* the login banner is always blue: use the white lettering */
+#login .login-art .xlogo .on-dark { display: block; }
+.company { display: flex; align-items: center; gap: 10px; }
 .brand.sm { padding: 0; }
 .brand.sm .logo { width: 28px; height: 28px; border-radius: 8px; }
 #nav { display: flex; flex-direction: column; gap: 2px; }
@@ -185,7 +198,14 @@ tr.row:focus-visible { outline-offset: -2px; }
 .empty h3 { color: var(--ink); font-size: 16px; margin-bottom: 4px; }
 
 /* ============ Dashboard: lines still to arrive, grouped by order ============ */
-.grp { border-bottom: 1px solid var(--line); }
+.grp { border-bottom: 2px solid var(--line-strong); }
+.company { font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--accent); margin-bottom: 4px; }
+.age { display: inline-block; margin-top: 3px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line-strong); white-space: nowrap; }
+.age.aging { color: var(--on-warn); background: color-mix(in srgb, var(--warn) 35%, transparent); border-color: var(--warn); }
+.age.old { color: var(--crit); background: color-mix(in srgb, var(--crit) 14%, transparent); border-color: var(--crit); }
+.note-card { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); border-color: var(--warn); border-left-width: 5px; }
+.note-card label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.note-card textarea { min-height: 130px; border-color: color-mix(in srgb, var(--warn) 70%, var(--line-strong)); }
 .grp:last-child { border-bottom: 0; }
 .grp > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) minmax(120px, 0.8fr); gap: 8px 16px; align-items: center; padding: 14px 20px; }
 .grp > summary::-webkit-details-marker { display: none; }
