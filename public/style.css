@@ -226,6 +226,8 @@ tr.row:focus-visible { outline-offset: -2px; }
 .grp-body .table-wrap { border: 1px solid var(--row-line); border-radius: var(--r-sm); }
 .grp-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
 .grp-foot .btn .ic { width: 15px; height: 15px; }
+.template-row { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; font-size: 13.5px; }
+.template-row .btn .ic { width: 15px; height: 15px; }
 
 /* ============ Login ============ */
 #login { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1.1fr 1fr; }

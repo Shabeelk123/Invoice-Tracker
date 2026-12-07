@@ -10,7 +10,8 @@ from collections import OrderedDict
 from openpyxl import load_workbook
 
 SYNONYMS = {
-    "item": {"item", "items", "item name", "description", "product", "product name", "particulars", "series"},
+    "item": {"item", "items", "item name", "description", "product", "product name", "particulars"},
+    "series": {"series", "product series", "product line"},
     "model": {"model", "model no", "model number", "model name"},
     "color": {"color", "colour", "colors", "colours"},
     "quantity": {"quantity", "qty", "qty.", "nos", "no of units", "units", "order qty", "ordered qty"},
@@ -67,18 +68,53 @@ def _read_rows(data, filename):
         text = data.decode("utf-8-sig", errors="replace")
         return [("csv", [list(r) for r in csv.reader(io.StringIO(text))])]
     wb = load_workbook(io.BytesIO(data), data_only=True)
-    return [(ws.title, [list(r) for r in ws.iter_rows(values_only=True)]) for ws in wb.worksheets]
+    sheets = []
+    for ws in wb.worksheets:
+        rows = [list(r) for r in ws.iter_rows(values_only=True)]
+        # A value merged down several rows (e.g. a Series name) is stored only in its top cell; copy it to every row of
+        # the merge. Merges across columns (titles, notes) are left alone.
+        for mr in list(ws.merged_cells.ranges):
+            if mr.min_col != mr.max_col or mr.max_row - mr.min_row > 5000:
+                continue
+            try:
+                value = rows[mr.min_row - 1][mr.min_col - 1]
+            except IndexError:
+                continue
+            for r in range(mr.min_row, mr.max_row + 1):
+                for c in range(mr.min_col, mr.max_col + 1):
+                    if r - 1 < len(rows) and c - 1 < len(rows[r - 1]):
+                        rows[r - 1][c - 1] = value
+        sheets.append((ws.title, rows))
+    return sheets
 
 
 def _find_header(rows):
+    """Return (header row index, columns) where columns = {name: [cols], model: col, color: col, quantity: col}.
+
+    Product name: the Item column. If the sheet also has a Series column, Series is the product and the Item column
+    (which then holds the device, e.g. "Samsung S27 Pro") becomes the Model. If there is a Model column as well, the
+    name is "Series Item" so nothing is lost.
+    """
     for i, row in enumerate(rows[:20]):
         found = {}
         for c, cell in enumerate(row):
             f = field_for(cell)
             if f and f not in found:
                 found[f] = c
-        if "item" in found and "quantity" in found:
-            return i, found
+        if ("item" in found or "series" in found) and "quantity" in found:
+            cols = {"quantity": found["quantity"]}
+            if "color" in found:
+                cols["color"] = found["color"]
+            if "series" in found and "item" in found:
+                if "model" in found:
+                    cols["name"] = [found["series"], found["item"]]
+                else:
+                    cols["name"], cols["model"] = [found["series"]], found["item"]
+            else:
+                cols["name"] = [found["series"] if "series" in found else found["item"]]
+            if "model" in found and "model" not in cols:
+                cols["model"] = found["model"]
+            return i, cols
     return -1, {}
 
 
@@ -112,10 +148,14 @@ def parse_order_file(data, filename, mode="keep"):
         c = cols.get(field)
         return row[c] if c is not None and c < len(row) else None
 
+    def name_of(row):
+        parts = [clean(row[c]) for c in cols["name"] if c < len(row)]
+        return " ".join(p for p in parts if p)
+
     errors, lines = [], []
     for i in range(header_idx + 1, len(rows)):
         row, row_no = rows[i], i + 1
-        item, model, color = clean(cell(row, "item")), clean(cell(row, "model")), clean(cell(row, "color"))
+        item, model, color = name_of(row), clean(cell(row, "model")), clean(cell(row, "color"))
         qty_raw = cell(row, "quantity")
         if not item and not model and not color and clean(qty_raw) == "":
             continue  # blank row

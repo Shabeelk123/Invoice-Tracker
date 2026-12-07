@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import db as dbm
 from .parser import parse_order_file
 from .pdf import build_order_pdf
+from .template import build_template
 from .status import line_status, order_status
 
 SESSION_SECONDS = 12 * 60 * 60
@@ -322,6 +323,14 @@ def create_app():
                 "hasNotes": bool(o["note"]) or any(l["note"] for l in items),
             })
         return out
+
+    @app.get("/api/orders-template")
+    def order_template(user: Orderer):
+        return Response(
+            content=build_template(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="order-template.xlsx"'},
+        )
 
     @app.get("/api/orders/{order_id}")
     def order_detail(order_id: int, user: User, db: Db):

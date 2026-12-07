@@ -482,6 +482,8 @@ function viewUpload() {
         <span class="muted">.xlsx or .csv, up to 5 MB. Columns: <b>Item, Model, Color, Quantity</b> (Model and Color can be empty)</span>
         <input class="sr-only" type="file" id="file" accept=".xlsx,.csv">
       </label>
+      <div class="template-row"><span class="muted">Not sure how to prepare the sheet?</span>
+        <a class="btn sm" href="/api/orders-template" data-tip="Blank Excel sheet with the right columns and instructions">${ic('download')}Download template</a></div>
       ${err ? `<div class="callout err" role="alert">${ic('alert')}<span>${esc(err)}</span></div>` : ''}`;
     const drop = $('#drop'), input = $('#file');
     input.onchange = () => pick(input.files[0]);

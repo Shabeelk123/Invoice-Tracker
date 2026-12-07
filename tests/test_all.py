@@ -20,7 +20,7 @@ else:
     os.environ["DATABASE_URL"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
-from openpyxl import Workbook  # noqa: E402
+from openpyxl import Workbook, load_workbook  # noqa: E402
 from reportlab import rl_config  # noqa: E402
 
 rl_config.pageCompression = 0  # keep PDF text readable so the tests can look inside it
@@ -86,6 +86,41 @@ class ParserTests(unittest.TestCase):
         msg = r["errors"][0]["message"]
         self.assertIn("Headers seen", msg)
         self.assertIn("Pieces", msg)
+
+    def test_supplier_sheet_with_merged_series_and_device_in_item_column(self):
+        # Mirrors a real supplier sheet: a note merged across the top, "Series" merged down several rows,
+        # the "Item" column holding the device, extra columns (SKU/EAN/price) and a two-line "Order\nQTY" header.
+        wb = Workbook()
+        ws = wb.active
+        ws.append([])
+        ws.append([None, "Series", "Item", "Color", "SKU", "EAN", "FOB USD", "Order\nQTY"])
+        ws.append(["Note: MOQ is a multiple of 5 pcs"])
+        ws.merge_cells("A3:H3")
+        rows = [
+            ("Edge Case (Ultra-Slim)", "Samsung S27", "Black", "K1", "111", 24, "200"),
+            (None, "Samsung S27", "Blue", "K2", "112", 24, 50),
+            (None, "Samsung S27 Pro", "Black", "K3", "113", 24, 100),
+            ("Cairn Case (Pro-Guard)", "Samsung S27 Pro", "Black", "K4", "114", 28, 20),
+        ]
+        for s, item, color, sku, ean, price, qty in rows:
+            ws.append([None, s, item, color, sku, ean, price, qty])
+        ws.merge_cells("B4:B6")   # Series merged down the first three data rows
+        buf = io.BytesIO()
+        wb.save(buf)
+        r = parse_order_file(buf.getvalue(), "supplier.xlsx")
+        self.assertEqual(r["errors"], [])
+        self.assertEqual(
+            [(l["item"], l["model"], l["color"], l["quantity"]) for l in r["lines"]],
+            [("Edge Case (Ultra-Slim)", "Samsung S27", "Black", 200),
+             ("Edge Case (Ultra-Slim)", "Samsung S27", "Blue", 50),
+             ("Edge Case (Ultra-Slim)", "Samsung S27 Pro", "Black", 100),
+             ("Cairn Case (Pro-Guard)", "Samsung S27 Pro", "Black", 20)])
+
+    def test_series_item_and_model_columns_are_combined(self):
+        data = make_xlsx([["Series", "Item", "Model", "Color", "Qty"], ["Edge", "Case", "S27", "Black", 4]])
+        r = parse_order_file(data, "o.xlsx")
+        self.assertEqual(r["errors"], [])
+        self.assertEqual((r["lines"][0]["item"], r["lines"][0]["model"]), ("Edge Case", "S27"))
 
     def test_bad_quantities_all_reported(self):
         data = make_xlsx([["Item", "Model", "Color", "Quantity"],
@@ -290,6 +325,34 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(d["ordersPending"] - base["ordersPending"], 1)
         listed = {o["id"]: o["status"] for o in orderer.get("/api/orders").json()}
         self.assertEqual(listed[a], "partial")                                    # same answer as the orders list
+
+    def test_order_template_download_and_fill(self):
+        orderer, store = self.client("o@t.com"), self.client("s@t.com")
+        self.assertEqual(self.client().get("/api/orders-template").status_code, 401)
+        self.assertEqual(store.get("/api/orders-template").status_code, 403)
+        r = orderer.get("/api/orders-template")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("order-template.xlsx", r.headers["content-disposition"])
+
+        # untouched template: a clear message, not a crash
+        empty = parse_order_file(r.content, "order-template.xlsx")
+        self.assertEqual(empty["lines"], [])
+        self.assertTrue(any("No order lines" in e["message"] for e in empty["errors"]))
+
+        # filled in by the orderer, it uploads like any other sheet
+        wb = load_workbook(io.BytesIO(r.content))
+        self.assertEqual(wb.sheetnames, ["Order", "How to fill"])
+        ws = wb["Order"]
+        self.assertEqual([c.value for c in ws[1]], ["Item", "Model", "Color", "Quantity"])
+        ws.append(["Template chair", "TC-1", "Grey", 12])
+        ws.append(["Template desk", None, None, 3])
+        buf = io.BytesIO()
+        wb.save(buf)
+        filled = parse_order_file(buf.getvalue(), "filled.xlsx")
+        self.assertEqual(filled["errors"], [])
+        self.assertEqual([(l["item"], l["model"], l["quantity"]) for l in filled["lines"]],
+                         [("Template chair", "TC-1", 12), ("Template desk", "", 3)])
+        self.assertEqual(self.upload(orderer, buf.getvalue()).status_code, 201)
 
     def test_rename_order(self):
         orderer, store = self.client("o@t.com"), self.client("s@t.com")
