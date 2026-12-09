@@ -354,6 +354,44 @@ class ApiTests(unittest.TestCase):
                          [("Template chair", "TC-1", 12), ("Template desk", "", 3)])
         self.assertEqual(self.upload(orderer, buf.getvalue()).status_code, 201)
 
+    def test_backup_zip_contains_every_table_and_matches_the_database(self):
+        import csv as _csv
+        import json as _json
+        import zipfile
+        import backup
+
+        orderer, store = self.client("o@t.com"), self.client("s@t.com")
+        oid = self.upload(orderer, make_xlsx([["Item", "Model", "Color", "Quantity"], ["Backup chair, big", "BK1", "Teal", 5]])).json()["id"]
+        item = orderer.get(f"/api/orders/{oid}").json()["items"][0]
+        store.post(f"/api/items/{item['id']}/receipts", json={"qty": 2, "date": date.today().isoformat(), "note": 'said "ok"'})
+        gone = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Deleted before backup", 1]])).json()["id"]
+        orderer.delete(f"/api/orders/{gone}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path, counts = backup.make_backup(tmp)
+            with zipfile.ZipFile(path) as z:
+                self.assertEqual(sorted(z.namelist()),
+                                 sorted([f"{t}.csv" for t in backup.TABLES] + ["manifest.json"]))
+                manifest = _json.loads(z.read("manifest.json"))
+                self.assertEqual(manifest["tables"], counts)
+                self.assertNotIn("sessions", manifest["tables"])           # temporary login tokens are not backed up
+
+                def table(name):
+                    return list(_csv.DictReader(z.read(f"{name}.csv").decode("utf-8-sig").splitlines()))
+                orders = table("orders")
+                self.assertIn(str(oid), [o["id"] for o in orders])
+                self.assertNotIn(str(gone), [o["id"] for o in orders])      # permanently deleted: not in the backup
+                it = [i for i in table("order_items") if i["id"] == str(item["id"])][0]
+                self.assertEqual((it["item"], it["model"], it["color"], it["ordered_qty"]), ("Backup chair, big", "BK1", "Teal", "5"))
+                rc = [r for r in table("receipts") if r["order_item_id"] == str(item["id"])][0]
+                self.assertEqual((rc["qty_received"], rc["note"]), ("2", 'said "ok"'))   # commas and quotes survive
+            conn = dbm.connect()
+            try:
+                for t, n in counts.items():
+                    self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0], n)
+            finally:
+                conn.close()
+
     def test_rename_order(self):
         orderer, store = self.client("o@t.com"), self.client("s@t.com")
         oid = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Rename chair", 3]])).json()["id"]

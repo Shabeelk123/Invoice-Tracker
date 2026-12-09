@@ -1,0 +1,42 @@
+name: Database backup
+
+# Every day, export the whole database to a zip of CSV files and keep it as a private download on the run page
+# (Actions tab -> the run -> Artifacts) for 90 days. Needs the repository secret DATABASE_URL.
+# GitHub emails the repository owner if a run fails.
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 02:30 UTC every day
+  workflow_dispatch:         # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Back up the database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "Repository secret DATABASE_URL is not set"; exit 1; fi
+          python backup.py backups
+
+      - name: Keep the backup for 90 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: order-tracker-backup-${{ github.run_number }}
+          path: backups/*.zip
+          retention-days: 90
+          if-no-files-found: error
