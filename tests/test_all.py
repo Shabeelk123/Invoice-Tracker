@@ -405,12 +405,23 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(store.patch(f"/api/receipts/{rid}", json={"qty": 1, "date": today}).status_code, 404)
         self.assertEqual(store.delete(f"/api/receipts/{rid}").status_code, 404)
 
-        # soft delete: the rows are kept and the action is logged
+        # permanent delete: the order, its items and its receipts are really gone from the database;
+        # only the audit line (counts, no data) remains
         conn = dbm.connect()
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM orders WHERE id = ? AND deleted_at IS NOT NULL", (oid,)).fetchone()[0], 1)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM receipts WHERE id = ?", (rid,)).fetchone()[0], 1)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM orders WHERE id = ?", (oid,)).fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM order_items WHERE order_id = ?", (oid,)).fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM receipts WHERE id = ?", (rid,)).fetchone()[0], 0)
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'delete' AND entity = 'order' AND entity_id = ?", (oid,)).fetchone()[0], 1)
         conn.close()
+
+        # deleting one order leaves every other order (and its receipts) untouched
+        keep_id = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Keep me", 4]])).json()["id"]
+        keep_item = orderer.get(f"/api/orders/{keep_id}").json()["items"][0]
+        store.post(f"/api/items/{keep_item['id']}/receipts", json={"qty": 1, "date": today})
+        gone_id = self.upload(orderer, make_xlsx([["Item", "Quantity"], ["Remove me", 2]])).json()["id"]
+        self.assertEqual(orderer.delete(f"/api/orders/{gone_id}").status_code, 200)
+        kept = orderer.get(f"/api/orders/{keep_id}").json()["items"][0]
+        self.assertEqual((kept["item"], kept["received"]), ("Keep me", 1))
 
         # the same file can be uploaded again (a deleted order no longer counts as a duplicate)
         again = self.upload(orderer, data)

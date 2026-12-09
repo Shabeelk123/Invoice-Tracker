@@ -47,6 +47,6 @@ Log in as the orderer, upload `sample_order.xlsx`, then log in as the store pers
 - Data lives in `data/tracker.db`. Back that file up.
 - The server listens on 127.0.0.1 only. To use it from other devices, put it behind a production web server with HTTPS first.
 - Export: each order can be downloaded as a PDF (pending lines only, or all lines).
-- Deleting an order (orderer only) hides it everywhere but keeps the rows in the database and an audit entry. Its file can be uploaded again.
+- Deleting an order (orderer only) is permanent: the order, its items and all receipts are removed from the database. Only a one-line audit entry (order number, counts) remains. Its file can be uploaded again.
 - Excel files: `.xlsx` and `.csv` are supported. Save old `.xls` files as `.xlsx` first.
 

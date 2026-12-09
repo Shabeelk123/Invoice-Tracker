@@ -200,8 +200,8 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { fail
 async function deleteOrderFlow({ id, order_no, lines, received }) {
   const ok = await confirmDialog({
     title: `Delete ${order_no}?`,
-    message: `This removes the order (${num(lines)} line${lines === 1 ? '' : 's'}, ${num(received)} unit${received === 1 ? '' : 's'} already received) from the dashboard, the orders list and reports. It cannot be undone from the app.`,
-    confirmText: 'Delete order', danger: true,
+    message: `This permanently deletes the order, its ${num(lines)} item${lines === 1 ? '' : 's'} and all ${num(received)} received unit${received === 1 ? '' : 's'} recorded against it. It cannot be undone.`,
+    confirmText: 'Delete permanently', danger: true,
   });
   if (!ok) return false;
   await api(`/orders/${id}`, { method: 'DELETE' });

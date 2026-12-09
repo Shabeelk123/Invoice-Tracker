@@ -347,10 +347,13 @@ def create_app():
 
     @app.delete("/api/orders/{order_id}")
     def delete_order(order_id: int, user: Orderer, db: Db):
-        """Soft delete: the order disappears from every screen but its rows stay in the database (and the audit log)."""
+        """Permanent delete: the order, its items and every receipt are removed from the database.
+        Only a one-line record (counts, no data) stays in the audit log."""
         order = require_order(db, order_id)
         items = get_items(db, order_id)
-        db.execute("UPDATE orders SET deleted_at = datetime('now') WHERE id = ?", (order_id,))
+        db.execute("DELETE FROM receipts WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)", (order_id,))
+        db.execute("DELETE FROM order_items WHERE order_id = ?", (order_id,))
+        db.execute("DELETE FROM orders WHERE id = ?", (order_id,))
         dbm.audit(db, user["id"], "delete", "order", order_id, {
             "order_no": order["order_no"], "file": order["file_name"], "lines": len(items),
             "units_ordered": sum(l["ordered_qty"] for l in items), "units_received": sum(l["received"] for l in items)})
